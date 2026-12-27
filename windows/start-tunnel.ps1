@@ -22,15 +22,21 @@ if ($TunnelMethod -eq 'pinggy') {
     $logErr = "$env:TEMP\pinggy-err.log"
     Remove-Item $logOut, $logErr -Force -ErrorAction SilentlyContinue
 
+    python -m pip install -q pywinpty
     $pyScript = @"
-import subprocess, time
-with open(r'$logOut', 'w') as out, open(r'$logErr', 'w') as err:
-    p = subprocess.Popen(
-        ['ssh.exe', '-T', '-p', '443', '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=NUL', '-o', 'ServerAliveInterval=30', '-R0:localhost:22', 'tcp@a.pinggy.io'],
-        stdin=subprocess.PIPE, stdout=out, stderr=err
-    )
-    while p.poll() is None:
-        time.sleep(10)
+import re, time, winpty
+proc = winpty.PtyProcess.spawn('ssh.exe -tt -p 443 -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -o ServerAliveInterval=30 -R0:localhost:22 tcp@a.pinggy.io')
+with open(r'$logOut', 'w', encoding='utf-8', buffering=1) as out:
+    while proc.isalive():
+        try:
+            data = proc.read(4096)
+            if data:
+                out.write(data)
+                out.flush()
+        except EOFError:
+            break
+        except Exception:
+            time.sleep(0.2)
 "@
     $pyFile = "$env:TEMP\run_pinggy.py"
     Set-Content -Path $pyFile -Value $pyScript -Encoding UTF8
