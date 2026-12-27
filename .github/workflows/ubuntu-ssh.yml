@@ -14,10 +14,10 @@ on:
       tunnel_method:
         description: 'Metode akses SSH dari luar'
         required: true
-        default: 'serveo'
+        default: 'pinggy'
         type: choice
         options:
-          - serveo
+          - pinggy
           - bore
           - tailscale
           - ngrok
@@ -104,38 +104,39 @@ jobs:
             echo "SSH_PUBLIC_KEY tidak diset, melewati penambahan public key."
           fi
 
-      - name: Start Serveo Tunnel (Tanpa Akun, Forward Port 22)
-        if: ${{ inputs.tunnel_method == 'serveo' }}
+      - name: Start Pinggy Tunnel (Tanpa Akun, Forward Port 22)
+        if: ${{ inputs.tunnel_method == 'pinggy' }}
         run: |
           set -euo pipefail
-          nohup ssh -N -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ServerAliveInterval=30 -o ExitOnForwardFailure=yes -R 0:localhost:22 serveo.net > /tmp/serveo.log 2>&1 &
-          PORT=""
-          HOST="serveo.net"
+          nohup script -qfc "ssh -p 443 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ServerAliveInterval=30 -R0:localhost:22 tcp@a.pinggy.io" /dev/null > /tmp/pinggy.log 2>&1 &
+
+          TCP_URL=""
           for i in $(seq 1 20); do
-            LINE=$(grep -oE 'Forwarding TCP connections from [^:]+:[0-9]+' /tmp/serveo.log 2>/dev/null | head -n1 || true)
-            if [ -n "$LINE" ]; then
-              HOST=$(echo "$LINE" | awk '{print $NF}' | cut -d: -f1)
-              PORT=$(echo "$LINE" | awk '{print $NF}' | cut -d: -f2)
+            TCP_URL=$(grep -oE 'tcp://[^[:space:]\x1b]+' /tmp/pinggy.log 2>/dev/null | head -n1 || true)
+            if [ -n "$TCP_URL" ]; then
               break
             fi
             sleep 1
           done
-          cat /tmp/serveo.log || true
+          cat /tmp/pinggy.log || true
 
-          if [ -z "$PORT" ]; then
-            echo "ERROR: Gagal mendapatkan port forwarding dari serveo.net."
+          if [ -z "$TCP_URL" ]; then
+            echo "ERROR: Gagal mendapatkan URL TCP dari pinggy."
             exit 1
           fi
 
-          SERVEO_IP=$(getent ahostsv4 "$HOST" | awk '{print $1; exit}' || true)
-          if [ -z "$SERVEO_IP" ]; then
-            SERVEO_IP=$(dig +short "$HOST" @1.1.1.1 | grep -E '^[0-9]+\.' | head -n1 || true)
+          HOST=$(echo "$TCP_URL" | sed 's|tcp://||' | cut -d: -f1)
+          PORT=$(echo "$TCP_URL" | sed 's|tcp://||' | cut -d: -f2)
+
+          PINGGY_IP=$(getent ahostsv4 "$HOST" | awk '{print $1; exit}' || true)
+          if [ -z "$PINGGY_IP" ]; then
+            PINGGY_IP=$(dig +short "$HOST" @1.1.1.1 | grep -E '^[0-9]+\.' | head -n1 || true)
           fi
 
           echo "========================================================"
           echo "SSH SIAP! Jalankan perintah berikut di terminal Anda:"
-          if [ -n "$SERVEO_IP" ]; then
-            echo "Via IP     : ssh root@${SERVEO_IP} -p ${PORT}"
+          if [ -n "$PINGGY_IP" ]; then
+            echo "Via IP     : ssh root@${PINGGY_IP} -p ${PORT}"
           fi
           echo "Via Domain : ssh root@${HOST} -p ${PORT}"
           echo "Port       : ${PORT} (Internal SSHD: 22)"
