@@ -124,14 +124,20 @@ jobs:
 
           echo "========================================================"
           if [ -n "$PORT" ]; then
-            echo "SSH SIAP! Jalankan perintah ini di terminal Anda:"
-            echo "ssh root@bore.pub -p $PORT"
+            BORE_IP=$(getent ahostsv4 bore.pub | awk '{print $1; exit}' || true)
+            echo "SSH SIAP! Gunakan salah satu perintah berikut:"
+            if [ -n "$BORE_IP" ]; then
+              echo "Via IP     : ssh root@${BORE_IP} -p ${PORT}"
+            fi
+            echo "Via Domain : ssh root@bore.pub -p ${PORT}"
+            echo "Port       : ${PORT} (Internal SSHD: 22)"
           else
             echo "Cek /tmp/bore.log di atas untuk melihat port bore.pub."
           fi
-          echo 'Username : root'
-          echo 'Password : reRe2345@#$@#$E'
-          echo 'Untuk menghentikan job dari dalam SSH: touch /tmp/stop-ssh'
+          echo 'Username   : root'
+          echo 'Password   : reRe2345@#$@#$E'
+          echo 'SSH Key    : /root/.ssh/authorized_keys (aktif)'
+          echo 'Stop Job   : touch /tmp/stop-ssh'
           echo "========================================================"
 
       - name: Start Tailscale (Direct Port 22)
@@ -146,10 +152,12 @@ jobs:
           TS_IP=$(tailscale ip -4 | head -n1)
           echo "========================================================"
           echo "SSH SIAP via Tailscale (Port 22 langsung)!"
-          echo "ssh root@${TS_IP} -p 22"
-          echo 'Username : root'
-          echo 'Password : reRe2345@#$@#$E'
-          echo "Untuk menghentikan job dari dalam SSH: touch /tmp/stop-ssh"
+          echo "Via IP     : ssh root@${TS_IP} -p 22"
+          echo 'Username   : root'
+          echo 'Port       : 22'
+          echo 'Password   : reRe2345@#$@#$E'
+          echo 'SSH Key    : /root/.ssh/authorized_keys (aktif)'
+          echo 'Stop Job   : touch /tmp/stop-ssh'
           echo "========================================================"
 
       - name: Start Ngrok Tunnel (Forward Port 22)
@@ -173,12 +181,18 @@ jobs:
           HOST=$(echo "$NGROK_URL" | sed 's|tcp://||' | cut -d: -f1)
           PORT=$(echo "$NGROK_URL" | sed 's|tcp://||' | cut -d: -f2)
 
+          NGROK_IP=$(getent ahostsv4 "$HOST" | awk '{print $1; exit}' || true)
           echo "========================================================"
           echo "SSH SIAP via Ngrok!"
-          echo "ssh root@${HOST} -p ${PORT}"
-          echo 'Username : root'
-          echo 'Password : reRe2345@#$@#$E'
-          echo "Untuk menghentikan job dari dalam SSH: touch /tmp/stop-ssh"
+          if [ -n "$NGROK_IP" ]; then
+            echo "Via IP     : ssh root@${NGROK_IP} -p ${PORT}"
+          fi
+          echo "Via Domain : ssh root@${HOST} -p ${PORT}"
+          echo 'Username   : root'
+          echo "Port       : ${PORT} (Internal SSHD: 22)"
+          echo 'Password   : reRe2345@#$@#$E'
+          echo 'SSH Key    : /root/.ssh/authorized_keys (aktif)'
+          echo 'Stop Job   : touch /tmp/stop-ssh'
           echo "========================================================"
 
       - name: Info Local / Self-Hosted Runner
