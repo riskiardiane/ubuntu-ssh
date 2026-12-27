@@ -33,6 +33,8 @@ with open(r'$logOut', 'w', encoding='utf-8', buffering=1) as out:
             if data:
                 out.write(data)
                 out.flush()
+                if 'password:' in data.lower():
+                    proc.write('\r\n')
         except EOFError:
             break
         except Exception:
