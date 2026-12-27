@@ -22,15 +22,8 @@ if ($TunnelMethod -eq 'pinggy') {
     $logErr = "$env:TEMP\pinggy-err.log"
     Remove-Item $logOut, $logErr -Force -ErrorAction SilentlyContinue
 
-    Start-Process -FilePath "ssh.exe" -ArgumentList @(
-        "-p", "443",
-        "-o", "StrictHostKeyChecking=no",
-        "-o", "UserKnownHostsFile=NUL",
-        "-o", "ServerAliveInterval=30",
-        "-tt",
-        "-R0:localhost:22",
-        "tcp@a.pinggy.io"
-    ) -RedirectStandardOutput $logOut -RedirectStandardError $logErr -NoNewWindow
+    $cmd = '& { while ($true) { Start-Sleep 60 } } | ssh.exe -p 443 -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -o ServerAliveInterval=30 -R0:localhost:22 tcp@a.pinggy.io'
+    Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-Command", $cmd) -RedirectStandardOutput $logOut -RedirectStandardError $logErr -NoNewWindow
 
     $tcpUrl = $null
     for ($i = 0; $i -lt 25; $i++) {
