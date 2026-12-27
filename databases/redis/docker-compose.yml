@@ -1,0 +1,16 @@
+services:
+  db:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "RedisTest#123"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - ./data:/data
+  webui:
+    image: rediscommander/redis-commander:latest
+    restart: unless-stopped
+    ports:
+      - "8081:8081"
+    environment:
+      REDIS_HOSTS: "local:db:6379:0:RedisTest#123"
