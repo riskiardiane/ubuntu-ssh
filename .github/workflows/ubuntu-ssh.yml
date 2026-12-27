@@ -92,13 +92,16 @@ jobs:
           sudo ss -tlnp | grep ':22' || true
 
       - name: Setup SSH Public Key from Secrets (Optional)
-        if: ${{ secrets.SSH_PUBLIC_KEY != '' }}
         env:
           SSH_PUBLIC_KEY: ${{ secrets.SSH_PUBLIC_KEY }}
         run: |
-          printf '%s\n' "$SSH_PUBLIC_KEY" | sudo tee -a /root/.ssh/authorized_keys > /dev/null
-          sudo chmod 600 /root/.ssh/authorized_keys
-          echo "SSH Public Key dari GitHub Secret berhasil ditambahkan ke /root/.ssh/authorized_keys"
+          if [ -n "$SSH_PUBLIC_KEY" ]; then
+            printf '%s\n' "$SSH_PUBLIC_KEY" | sudo tee -a /root/.ssh/authorized_keys > /dev/null
+            sudo chmod 600 /root/.ssh/authorized_keys
+            echo "SSH Public Key dari GitHub Secret berhasil ditambahkan ke /root/.ssh/authorized_keys"
+          else
+            echo "SSH_PUBLIC_KEY tidak diset, melewati penambahan public key."
+          fi
 
       - name: Start Bore Tunnel (Tanpa Akun, Forward Port 22)
         if: ${{ inputs.tunnel_method == 'bore' }}
