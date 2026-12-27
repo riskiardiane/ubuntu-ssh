@@ -17,6 +17,14 @@ Koleksi workflow GitHub Actions terpisah per versi **Ubuntu** dan **Debian** den
 - [debian-12.yml](.github/workflows/debian-12.yml) — Debian 12 (Bookworm, Container Port 22)
 - [debian-11.yml](.github/workflows/debian-11.yml) — Debian 11 (Bullseye, Container Port 22)
 
+### Distro Linux Lainnya
+- [kali-rolling.yml](.github/workflows/kali-rolling.yml) — Kali Linux Rolling (`apt-get`)
+- [alpine-3.21.yml](.github/workflows/alpine-3.21.yml) — Alpine Linux 3.21 (`apk`)
+- [rocky-9.yml](.github/workflows/rocky-9.yml) — Rocky Linux 9 (`dnf`)
+- [almalinux-9.yml](.github/workflows/almalinux-9.yml) — AlmaLinux 9 (`dnf`)
+- [fedora-41.yml](.github/workflows/fedora-41.yml) — Fedora 41 (`dnf`)
+- [archlinux.yml](.github/workflows/archlinux.yml) — Arch Linux Latest (`pacman`)
+
 ## Detail Akses Default
 
 - **Username**: `root`

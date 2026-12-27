@@ -114,17 +114,28 @@ jobs:
           docker pull "$DOCKER_IMAGE"
           docker run -d --name os-ssh --network host --privileged "$DOCKER_IMAGE" sleep infinity
 
-          docker exec -e SSH_PUBLIC_KEY="$SSH_PUBLIC_KEY" -e ROOT_PW='reRe2345@#$@#$E' os-ssh bash -lc '
-            set -euo pipefail
-            export DEBIAN_FRONTEND=noninteractive
-            apt-get update -y
-            apt-get install -y openssh-server curl ca-certificates iproute2
+          docker exec -e SSH_PUBLIC_KEY="$SSH_PUBLIC_KEY" -e ROOT_PW='reRe2345@#$@#$E' os-ssh sh -lc '
+            set -eu
+            if command -v apt-get >/dev/null 2>&1; then
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update -y
+              apt-get install -y openssh-server curl ca-certificates iproute2
+            elif command -v dnf >/dev/null 2>&1; then
+              dnf install -y openssh-server passwd curl iproute shadow-utils
+            elif command -v apk >/dev/null 2>&1; then
+              apk add --no-cache openssh bash curl shadow iproute2
+            elif command -v pacman >/dev/null 2>&1; then
+              pacman -Syu --noconfirm openssh curl iproute2
+            else
+              echo "Package manager tidak dikenali!"
+              exit 1
+            fi
 
             mkdir -p /run/sshd
             ssh-keygen -A
 
             printf "%s\n" "root:${ROOT_PW}" | chpasswd
-            usermod -s /bin/bash root
+            usermod -s /bin/bash root || true
 
             mkdir -p /etc/ssh/sshd_config.d
             cat <<EOF > /etc/ssh/sshd_config.d/00-custom-root.conf
@@ -135,16 +146,20 @@ jobs:
           PermitRootLogin yes
           PasswordAuthentication yes
           PubkeyAuthentication yes
-          UsePAM yes
           AllowTcpForwarding yes
           EOF
 
-            if ! grep -qE "^\s*Include\s+/etc/ssh/sshd_config\.d/\*\.conf" /etc/ssh/sshd_config; then
+            if ! grep -qE "^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config\.d/\*\.conf" /etc/ssh/sshd_config; then
+              sed -i "s/^#*PermitRootLogin.*/PermitRootLogin yes/g" /etc/ssh/sshd_config || true
+              sed -i "s/^#*PasswordAuthentication.*/PasswordAuthentication yes/g" /etc/ssh/sshd_config || true
+              sed -i "s/^#*PubkeyAuthentication.*/PubkeyAuthentication yes/g" /etc/ssh/sshd_config || true
+              sed -i "s/^#*AllowTcpForwarding.*/AllowTcpForwarding yes/g" /etc/ssh/sshd_config || true
               cat <<EOF >> /etc/ssh/sshd_config
           Port 22
           PermitRootLogin yes
           PasswordAuthentication yes
           PubkeyAuthentication yes
+          AllowTcpForwarding yes
           EOF
             fi
 
