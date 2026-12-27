@@ -114,7 +114,7 @@ jobs:
           nohup ./bore local 22 --to bore.pub > /tmp/bore.log 2>&1 &
           PORT=""
           for i in $(seq 1 15); do
-            PORT=$(grep -oE 'bore\.pub:[0-9]+' /tmp/bore.log 2>/dev/null | head -n1 | cut -d: -f2 || true)
+            PORT=$(grep -oE 'listening at [^:]+:[0-9]+' /tmp/bore.log 2>/dev/null | head -n1 | awk -F: '{print $NF}' || true)
             if [ -n "$PORT" ]; then
               break
             fi
@@ -122,18 +122,23 @@ jobs:
           done
           cat /tmp/bore.log || true
 
-          echo "========================================================"
-          if [ -n "$PORT" ]; then
-            BORE_IP=$(getent ahostsv4 bore.pub | awk '{print $1; exit}' || true)
-            echo "SSH SIAP! Gunakan salah satu perintah berikut:"
-            if [ -n "$BORE_IP" ]; then
-              echo "Via IP     : ssh root@${BORE_IP} -p ${PORT}"
-            fi
-            echo "Via Domain : ssh root@bore.pub -p ${PORT}"
-            echo "Port       : ${PORT} (Internal SSHD: 22)"
-          else
-            echo "Cek /tmp/bore.log di atas untuk melihat port bore.pub."
+          if [ -z "$PORT" ]; then
+            echo "ERROR: Gagal mendapatkan port forwarding dari bore.pub."
+            exit 1
           fi
+
+          BORE_IP=$(getent ahostsv4 bore.pub | awk '{print $1; exit}' || true)
+          if [ -z "$BORE_IP" ]; then
+            BORE_IP=$(dig +short bore.pub @1.1.1.1 | grep -E '^[0-9]+\.' | head -n1 || true)
+          fi
+
+          echo "========================================================"
+          echo "SSH SIAP! Jalankan perintah berikut di terminal Anda:"
+          if [ -n "$BORE_IP" ]; then
+            echo "Via IP     : ssh root@${BORE_IP} -p ${PORT}"
+          fi
+          echo "Via Domain : ssh root@bore.pub -p ${PORT}"
+          echo "Port       : ${PORT} (Internal SSHD: 22)"
           echo 'Username   : root'
           echo 'Password   : reRe2345@#$@#$E'
           echo 'SSH Key    : /root/.ssh/authorized_keys (aktif)'
