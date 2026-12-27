@@ -112,10 +112,16 @@ jobs:
           chmod +x bore
 
           nohup ./bore local 22 --to bore.pub > /tmp/bore.log 2>&1 &
-          sleep 4
-          cat /tmp/bore.log
+          PORT=""
+          for i in $(seq 1 15); do
+            PORT=$(grep -oE 'bore\.pub:[0-9]+' /tmp/bore.log 2>/dev/null | head -n1 | cut -d: -f2 || true)
+            if [ -n "$PORT" ]; then
+              break
+            fi
+            sleep 1
+          done
+          cat /tmp/bore.log || true
 
-          PORT=$(grep -oE 'bore\.pub:[0-9]+' /tmp/bore.log | head -n1 | cut -d: -f2 || true)
           echo "========================================================"
           if [ -n "$PORT" ]; then
             echo "SSH SIAP! Jalankan perintah ini di terminal Anda:"
@@ -123,9 +129,9 @@ jobs:
           else
             echo "Cek /tmp/bore.log di atas untuk melihat port bore.pub."
           fi
-          echo "Username : root"
-          echo "Password : reRe2345@#$@#$E"
-          echo "Untuk menghentikan job dari dalam SSH: touch /tmp/stop-ssh"
+          echo 'Username : root'
+          echo 'Password : reRe2345@#$@#$E'
+          echo 'Untuk menghentikan job dari dalam SSH: touch /tmp/stop-ssh'
           echo "========================================================"
 
       - name: Start Tailscale (Direct Port 22)
@@ -141,8 +147,8 @@ jobs:
           echo "========================================================"
           echo "SSH SIAP via Tailscale (Port 22 langsung)!"
           echo "ssh root@${TS_IP} -p 22"
-          echo "Username : root"
-          echo "Password : reRe2345@#$@#$E"
+          echo 'Username : root'
+          echo 'Password : reRe2345@#$@#$E'
           echo "Untuk menghentikan job dari dalam SSH: touch /tmp/stop-ssh"
           echo "========================================================"
 
@@ -170,8 +176,8 @@ jobs:
           echo "========================================================"
           echo "SSH SIAP via Ngrok!"
           echo "ssh root@${HOST} -p ${PORT}"
-          echo "Username : root"
-          echo "Password : reRe2345@#$@#$E"
+          echo 'Username : root'
+          echo 'Password : reRe2345@#$@#$E'
           echo "Untuk menghentikan job dari dalam SSH: touch /tmp/stop-ssh"
           echo "========================================================"
 
@@ -181,8 +187,8 @@ jobs:
           echo "========================================================"
           echo "OpenSSH Server aktif di port 22."
           ip -4 addr show | grep inet
-          echo "Username : root"
-          echo "Password : reRe2345@#$@#$E"
+          echo 'Username : root'
+          echo 'Password : reRe2345@#$@#$E'
           echo "========================================================"
 
       - name: Keep SSH Session Alive
