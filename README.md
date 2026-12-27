@@ -4,7 +4,17 @@ Koleksi workflow GitHub Actions terpisah per versi **Ubuntu** dan **Debian** den
 
 > **Info Struktur**: GitHub Actions hanya membaca file workflow yang berada langsung di folder `.github/workflows/` (tidak mendukung subfolder seperti `.github/workflows/ubuntu/`). Karena itu setiap versi OS dibuatkan file `.yml` terpisah di `.github/workflows/` dan berbagi logika melalui `_ssh-base.yml`.
 
+## Struktur Folder
+- [ubuntu/](ubuntu/README.md) — Dokumentasi & daftar versi Ubuntu
+- [debian/](debian/README.md) — Dokumentasi & daftar versi Debian
+- [other-linux/](other-linux/README.md) — Dokumentasi & daftar distro Linux lainnya
+- [windows/](windows/README.md) — Script PowerShell (`setup-ssh.ps1`, `start-tunnel.ps1`) & daftar versi Windows Server
+
 ## Daftar Workflow Installer
+
+### Windows Server
+- [windows-2025.yml](.github/workflows/windows-2025.yml) — Windows Server 2025 (Native Runner)
+- [windows-2022.yml](.github/workflows/windows-2022.yml) — Windows Server 2022 (Native Runner)
 
 ### Ubuntu
 - [ubuntu-24.04.yml](.github/workflows/ubuntu-24.04.yml) — Ubuntu 24.04 LTS (Noble, Native Runner)

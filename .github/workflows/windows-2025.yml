@@ -1,0 +1,31 @@
+name: Windows Server 2025 SSH
+
+on:
+  workflow_dispatch:
+    inputs:
+      tunnel_method:
+        description: 'Metode akses SSH dari luar'
+        required: true
+        default: 'pinggy'
+        type: choice
+        options:
+          - pinggy
+          - bore
+          - tailscale
+          - ngrok
+          - none
+      duration_minutes:
+        description: 'Durasi maksimal sesi SSH (menit, max 350)'
+        required: true
+        default: '60'
+        type: string
+
+jobs:
+  run-ssh:
+    uses: ./.github/workflows/_windows-base.yml
+    with:
+      os_label: 'Windows Server 2025'
+      runner_os: 'windows-2025'
+      tunnel_method: ${{ inputs.tunnel_method }}
+      duration_minutes: ${{ inputs.duration_minutes }}
+    secrets: inherit

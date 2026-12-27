@@ -1,0 +1,88 @@
+name: Reusable Windows SSH Base
+
+on:
+  workflow_call:
+    inputs:
+      os_label:
+        description: 'Label OS (contoh: Windows Server 2022)'
+        required: true
+        type: string
+      runner_os:
+        description: 'GitHub Runner OS (windows-2022 / windows-2025)'
+        required: true
+        type: string
+      tunnel_method:
+        description: 'Metode akses SSH dari luar'
+        required: false
+        default: 'pinggy'
+        type: string
+      duration_minutes:
+        description: 'Durasi maksimal sesi SSH (menit, max 350)'
+        required: false
+        default: '60'
+        type: string
+
+jobs:
+  windows-ssh:
+    name: ${{ inputs.os_label }}
+    runs-on: ${{ inputs.runner_os }}
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install & Configure OpenSSH Server (Windows)
+        shell: powershell
+        env:
+          SSH_PUBLIC_KEY: ${{ secrets.SSH_PUBLIC_KEY }}
+        run: |
+          .\windows\setup-ssh.ps1
+
+      - name: Start Tailscale (Direct Port 22)
+        if: ${{ inputs.tunnel_method == 'tailscale' }}
+        uses: tailscale/github-action@v3
+        with:
+          authkey: ${{ secrets.TS_AUTHKEY }}
+
+      - name: Show Tailscale SSH Info
+        if: ${{ inputs.tunnel_method == 'tailscale' }}
+        shell: powershell
+        run: |
+          $tsIp = (tailscale ip -4 | Select-Object -First 1)
+          Write-Host "========================================================"
+          Write-Host "OS         : ${{ inputs.os_label }}"
+          Write-Host "Via IP     : ssh root@$tsIp -p 22"
+          Write-Host 'Username   : root'
+          Write-Host 'Port       : 22'
+          Write-Host 'Password   : reRe2345@#$@#$E'
+          Write-Host 'Stop Job   : New-Item C:\stop-ssh.txt -ItemType File'
+          Write-Host "========================================================"
+
+      - name: Start Tunnel (Pinggy / Bore / Ngrok / None)
+        if: ${{ inputs.tunnel_method != 'tailscale' }}
+        shell: powershell
+        env:
+          NGROK_AUTHTOKEN: ${{ secrets.NGROK_AUTHTOKEN }}
+        run: |
+          .\windows\start-tunnel.ps1 -TunnelMethod "${{ inputs.tunnel_method }}" -OsLabel "${{ inputs.os_label }}"
+
+      - name: Keep SSH Session Alive
+        shell: powershell
+        run: |
+          $duration = 60
+          if ('${{ inputs.duration_minutes }}' -match '^\d+$') {
+            $val = [int]'${{ inputs.duration_minutes }}'
+            if ($val -ge 1 -and $val -le 350) { $duration = $val }
+          }
+          Write-Host "Menjaga sesi SSH (${{ inputs.os_label }}) tetap aktif selama maksimal $duration menit..."
+          Write-Host "Jalankan 'New-Item C:\stop-ssh.txt -ItemType File' di dalam SSH jika ingin menghentikan lebih cepat."
+
+          $end = (Get-Date).AddMinutes($duration)
+          while ((Get-Date) -lt $end) {
+            if (Test-Path 'C:\stop-ssh.txt') {
+              Write-Host "File C:\stop-ssh.txt terdeteksi. Mengakhiri sesi..."
+              break
+            }
+            Start-Sleep -Seconds 10
+          }
