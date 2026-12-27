@@ -114,7 +114,7 @@ jobs:
           docker pull "$DOCKER_IMAGE"
           docker run -d --name os-ssh --network host --privileged "$DOCKER_IMAGE" sleep infinity
 
-          docker exec -e SSH_PUBLIC_KEY="$SSH_PUBLIC_KEY" os-ssh bash -lc '
+          docker exec -e SSH_PUBLIC_KEY="$SSH_PUBLIC_KEY" -e ROOT_PW='reRe2345@#$@#$E' os-ssh bash -lc '
             set -euo pipefail
             export DEBIAN_FRONTEND=noninteractive
             apt-get update -y
@@ -123,7 +123,7 @@ jobs:
             mkdir -p /run/sshd
             ssh-keygen -A
 
-            printf "%s\n" "root:reRe2345@#$@#$E" | chpasswd
+            printf "%s\n" "root:${ROOT_PW}" | chpasswd
             usermod -s /bin/bash root
 
             mkdir -p /etc/ssh/sshd_config.d
