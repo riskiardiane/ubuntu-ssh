@@ -22,8 +22,19 @@ if ($TunnelMethod -eq 'pinggy') {
     $logErr = "$env:TEMP\pinggy-err.log"
     Remove-Item $logOut, $logErr -Force -ErrorAction SilentlyContinue
 
-    $cmd = '& { while ($true) { Start-Sleep 60 } } | ssh.exe -p 443 -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -o ServerAliveInterval=30 -R0:localhost:22 tcp@a.pinggy.io'
-    Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-Command", $cmd) -RedirectStandardOutput $logOut -RedirectStandardError $logErr -NoNewWindow
+    $pyScript = @"
+import subprocess, time
+with open(r'$logOut', 'w') as out, open(r'$logErr', 'w') as err:
+    p = subprocess.Popen(
+        ['ssh.exe', '-T', '-p', '443', '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=NUL', '-o', 'ServerAliveInterval=30', '-R0:localhost:22', 'tcp@a.pinggy.io'],
+        stdin=subprocess.PIPE, stdout=out, stderr=err
+    )
+    while p.poll() is None:
+        time.sleep(10)
+"@
+    $pyFile = "$env:TEMP\run_pinggy.py"
+    Set-Content -Path $pyFile -Value $pyScript -Encoding UTF8
+    Start-Process -FilePath "python.exe" -ArgumentList @($pyFile) -WindowStyle Hidden
 
     $tcpUrl = $null
     for ($i = 0; $i -lt 25; $i++) {
