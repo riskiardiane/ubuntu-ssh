@@ -1,0 +1,84 @@
+name: Express.js (test-express)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  run-framework:
+    name: Express.js
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install / Scaffold Express.js in Repository
+        env:
+          APP_DIR: 'frameworks/test-express'
+          APP_NAME: 'test-express'
+        run: |
+          set -euo pipefail
+          if [ ! -d "$APP_DIR" ] || [ -z "$(ls -A "$APP_DIR" 2>/dev/null)" ]; then
+            mkdir -p "$APP_DIR" && cd "$APP_DIR" && npm init -y && npm install express && printf 'const express=require("express");const app=express();app.get("/",(req,res)=>res.json({status:"ok",framework:"express"}));app.listen(process.env.PORT||3000,"0.0.0.0",()=>console.log("Express running"));\n' > index.js
+          else
+            echo "Project sudah ada di $APP_DIR, melewati scaffold..."
+          fi
+
+      - name: Commit Installed Framework to Repository
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "frameworks/test-express"
+          if ! git diff --cached --quiet; then
+            git commit -m "Install Express.js in frameworks/test-express"
+            git push
+          fi
+
+      - name: Start Express.js Web Server
+        env:
+          APP_DIR: 'frameworks/test-express'
+          APP_PORT: '3000'
+        run: |
+          cd "$APP_DIR"
+          nohup bash -lc 'PORT="$APP_PORT" node index.js' > /tmp/webapp.log 2>&1 &
+          sleep 5
+          cat /tmp/webapp.log || true
+
+      - name: Expose Web App via Cloudflare Quick Tunnel
+        run: |
+          set -euo pipefail
+          curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o /tmp/cloudflared
+          chmod +x /tmp/cloudflared
+          nohup /tmp/cloudflared tunnel --no-autoupdate --url "http://127.0.0.1:3000" > /tmp/quicktunnel.log 2>&1 &
+          TUNNEL_URL=""
+          for i in $(seq 1 25); do
+            TUNNEL_URL=$(grep -oE 'https://[a-zA-Z0-9-]+\.trycloudflare\.com' /tmp/quicktunnel.log 2>/dev/null | head -n1 || true)
+            [ -n "$TUNNEL_URL" ] && break
+            sleep 1
+          done
+          echo "========================================================"
+          echo "Framework  : Express.js"
+          echo "Web URL    : ${TUNNEL_URL:-cek /tmp/quicktunnel.log}"
+          echo "Local Port : 3000"
+          echo "Repo Path  : frameworks/test-express"
+          echo "Stop Job   : touch /tmp/stop-app"
+          echo "========================================================"
+
+
+
+      - name: Keep App Running
+        run: |
+          END_TIME=$(( $(date +%s) + 10 * 60 ))
+          while [ $(date +%s) -lt $END_TIME ]; do
+            [ -f /tmp/stop-app ] && break
+            sleep 10
+          done
