@@ -14,9 +14,10 @@ on:
       tunnel_method:
         description: 'Metode akses SSH dari luar'
         required: true
-        default: 'bore'
+        default: 'serveo'
         type: choice
         options:
+          - serveo
           - bore
           - tailscale
           - ngrok
@@ -102,6 +103,47 @@ jobs:
           else
             echo "SSH_PUBLIC_KEY tidak diset, melewati penambahan public key."
           fi
+
+      - name: Start Serveo Tunnel (Tanpa Akun, Forward Port 22)
+        if: ${{ inputs.tunnel_method == 'serveo' }}
+        run: |
+          set -euo pipefail
+          nohup ssh -N -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ServerAliveInterval=30 -o ExitOnForwardFailure=yes -R 0:localhost:22 serveo.net > /tmp/serveo.log 2>&1 &
+          PORT=""
+          HOST="serveo.net"
+          for i in $(seq 1 20); do
+            LINE=$(grep -oE 'Forwarding TCP connections from [^:]+:[0-9]+' /tmp/serveo.log 2>/dev/null | head -n1 || true)
+            if [ -n "$LINE" ]; then
+              HOST=$(echo "$LINE" | awk '{print $NF}' | cut -d: -f1)
+              PORT=$(echo "$LINE" | awk '{print $NF}' | cut -d: -f2)
+              break
+            fi
+            sleep 1
+          done
+          cat /tmp/serveo.log || true
+
+          if [ -z "$PORT" ]; then
+            echo "ERROR: Gagal mendapatkan port forwarding dari serveo.net."
+            exit 1
+          fi
+
+          SERVEO_IP=$(getent ahostsv4 "$HOST" | awk '{print $1; exit}' || true)
+          if [ -z "$SERVEO_IP" ]; then
+            SERVEO_IP=$(dig +short "$HOST" @1.1.1.1 | grep -E '^[0-9]+\.' | head -n1 || true)
+          fi
+
+          echo "========================================================"
+          echo "SSH SIAP! Jalankan perintah berikut di terminal Anda:"
+          if [ -n "$SERVEO_IP" ]; then
+            echo "Via IP     : ssh root@${SERVEO_IP} -p ${PORT}"
+          fi
+          echo "Via Domain : ssh root@${HOST} -p ${PORT}"
+          echo "Port       : ${PORT} (Internal SSHD: 22)"
+          echo 'Username   : root'
+          echo 'Password   : reRe2345@#$@#$E'
+          echo 'SSH Key    : /root/.ssh/authorized_keys (aktif)'
+          echo 'Stop Job   : touch /tmp/stop-ssh'
+          echo "========================================================"
 
       - name: Start Bore Tunnel (Tanpa Akun, Forward Port 22)
         if: ${{ inputs.tunnel_method == 'bore' }}
