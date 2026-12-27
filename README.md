@@ -1,6 +1,21 @@
-# Ubuntu SSH via GitHub Actions
+# Ubuntu & Debian SSH via GitHub Actions
 
-Konfigurasi GitHub Actions ([ubuntu-ssh.yml](.github/workflows/ubuntu-ssh.yml)) untuk menjalankan server Ubuntu dengan OpenSSH di **port 22**, login **root**, password uji coba, serta dukungan SSH key.
+Koleksi workflow GitHub Actions terpisah per versi **Ubuntu** dan **Debian** dengan OpenSSH di **port 22**, login **root**, password uji coba, serta dukungan SSH key.
+
+> **Info Struktur**: GitHub Actions hanya membaca file workflow yang berada langsung di folder `.github/workflows/` (tidak mendukung subfolder seperti `.github/workflows/ubuntu/`). Karena itu setiap versi OS dibuatkan file `.yml` terpisah di `.github/workflows/` dan berbagi logika melalui `_ssh-base.yml`.
+
+## Daftar Workflow Installer
+
+### Ubuntu
+- [ubuntu-24.04.yml](.github/workflows/ubuntu-24.04.yml) — Ubuntu 24.04 LTS (Noble, Native Runner)
+- [ubuntu-22.04.yml](.github/workflows/ubuntu-22.04.yml) — Ubuntu 22.04 LTS (Jammy, Native Runner)
+- [ubuntu-24.10.yml](.github/workflows/ubuntu-24.10.yml) — Ubuntu 24.10 (Oracular, Container Port 22)
+- [ubuntu-20.04.yml](.github/workflows/ubuntu-20.04.yml) — Ubuntu 20.04 LTS (Focal, Container Port 22)
+
+### Debian
+- [debian-13.yml](.github/workflows/debian-13.yml) — Debian 13 (Trixie, Container Port 22)
+- [debian-12.yml](.github/workflows/debian-12.yml) — Debian 12 (Bookworm, Container Port 22)
+- [debian-11.yml](.github/workflows/debian-11.yml) — Debian 11 (Bullseye, Container Port 22)
 
 ## Detail Akses Default
 
@@ -8,40 +23,24 @@ Konfigurasi GitHub Actions ([ubuntu-ssh.yml](.github/workflows/ubuntu-ssh.yml)) 
 - **Port Internal SSHD**: `22`
 - **Password**: `reRe2345@#$@#$E`
 - **SSH Key**:
-  - Jika Anda mengisi GitHub Secret `SSH_PUBLIC_KEY`, public key tersebut otomatis ditambahkan ke `/root/.ssh/authorized_keys` sehingga Anda bisa login tanpa password.
-  - Keypair internal `/root/.ssh/id_ed25519` juga otomatis dibuat di server untuk kebutuhan SSH/Git dari dalam runner.
+  - Jika mengisi GitHub Secret `SSH_PUBLIC_KEY`, public key otomatis ditambahkan ke `/root/.ssh/authorized_keys`.
+  - Keypair `/root/.ssh/id_ed25519` otomatis dibuat di dalam OS.
 
-> **Catatan Keamanan**: Karena password ditulis langsung di file workflow untuk uji coba, jangan gunakan konfigurasi ini untuk data sensitif atau repositori publik jangka panjang. Untuk penggunaan lebih aman, gunakan `SSH_PUBLIC_KEY` dan repositori **Private**.
+## Pilihan Tunnel (`tunnel_method`)
 
-## Pilihan Metode Akses (`tunnel_method`)
-
-Runner bawaan GitHub Actions berada di balik firewall/NAT sehingga IP publiknya tidak bisa langsung diakses dari luar di port 22. Karena itu tersedia beberapa opsi saat menjalankan workflow:
-
-1. **`bore` (Default — Tanpa Akun)**
-   - Langsung mem-forward `localhost:22` ke `bore.pub:<port>`.
-   - Lihat log step **Start Bore Tunnel** untuk melihat perintah `ssh root@bore.pub -p <port>`.
-
-2. **`tailscale` (Akses Langsung Port 22)**
-   - Menghubungkan runner ke jaringan Tailscale Anda sehingga bisa diakses langsung di **port 22**:
-     ```bash
-     ssh root@<IP_TAILSCALE> -p 22
-     ```
-   - Wajib mengisi Secret **`TS_AUTHKEY`** di *Repository Settings → Secrets and variables → Actions*.
-
-3. **`ngrok`**
-   - Mem-forward `localhost:22` melalui Ngrok TCP tunnel.
-   - Wajib mengisi Secret **`NGROK_AUTHTOKEN`**.
-
-4. **`none`**
-   - Tanpa tunnel (cocok jika menggunakan **self-hosted runner** yang memang sudah punya akses langsung ke port 22).
+1. **`pinggy` (Default — Tanpa Akun, Port 443)**: Otomatis menampilkan `Via IP : ssh root@<IP> -p <PORT>` di log.
+2. **`bore` (Tanpa Akun)**: Forward port 22 via `bore.pub`.
+3. **`tailscale` (Direct Port 22)**: Akses langsung IP Tailscale di port `22` (butuh secret `TS_AUTHKEY`).
+4. **`ngrok`**: TCP tunnel via Ngrok (butuh secret `NGROK_AUTHTOKEN`).
+5. **`none`**: Tanpa tunnel (untuk self-hosted runner).
 
 ## Cara Menjalankan
 
-1. Push repositori ini ke GitHub (disarankan **Private Repository**).
-2. Buka tab **Actions** → pilih **Ubuntu SSH Server** → klik **Run workflow**.
-3. Pilih versi Ubuntu (`ubuntu-24.04` atau `ubuntu-22.04`), metode tunnel, dan durasi maksimal (menit).
-4. Buka log job yang berjalan untuk melihat alamat dan perintah `ssh`.
-5. Untuk menghentikan sesi SSH lebih cepat dari dalam terminal SSH, jalankan:
+1. Buka tab **Actions** di GitHub repository Anda.
+2. Pilih OS & versi yang diinginkan di panel kiri (misal **Debian 12 (Bookworm) SSH** atau **Ubuntu 24.04 (Noble) SSH**).
+3. Klik **Run workflow** → pilih `tunnel_method` & durasi → **Run workflow**.
+4. Cek log step tunnel untuk menyalin perintah `ssh root@<IP> -p <PORT>`.
+5. Untuk menghentikan sesi lebih cepat dari dalam terminal SSH:
    ```bash
    touch /tmp/stop-ssh
    ```

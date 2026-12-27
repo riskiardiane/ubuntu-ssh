@@ -1,0 +1,32 @@
+name: Debian 13 (Trixie) SSH
+
+on:
+  workflow_dispatch:
+    inputs:
+      tunnel_method:
+        description: 'Metode akses SSH dari luar'
+        required: true
+        default: 'pinggy'
+        type: choice
+        options:
+          - pinggy
+          - bore
+          - tailscale
+          - ngrok
+          - none
+      duration_minutes:
+        description: 'Durasi maksimal sesi SSH (menit, max 350)'
+        required: true
+        default: '60'
+        type: string
+
+jobs:
+  run-ssh:
+    uses: ./.github/workflows/_ssh-base.yml
+    with:
+      os_label: 'Debian 13 (Trixie)'
+      runner_os: 'ubuntu-24.04'
+      docker_image: 'debian:13'
+      tunnel_method: ${{ inputs.tunnel_method }}
+      duration_minutes: ${{ inputs.duration_minutes }}
+    secrets: inherit

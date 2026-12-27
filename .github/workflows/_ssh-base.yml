@@ -1,59 +1,58 @@
-name: Ubuntu SSH Server
+name: Reusable OS SSH Base
 
 on:
-  workflow_dispatch:
+  workflow_call:
     inputs:
-      ubuntu_version:
-        description: 'Versi Ubuntu Runner'
+      os_label:
+        description: 'Label OS (contoh: Ubuntu 24.04 / Debian 12)'
         required: true
+        type: string
+      runner_os:
+        description: 'GitHub Runner OS'
+        required: false
         default: 'ubuntu-24.04'
-        type: choice
-        options:
-          - ubuntu-24.04
-          - ubuntu-22.04
+        type: string
+      docker_image:
+        description: 'Kosongkan untuk native runner, atau isi image Docker (contoh: debian:12)'
+        required: false
+        default: ''
+        type: string
       tunnel_method:
         description: 'Metode akses SSH dari luar'
-        required: true
+        required: false
         default: 'pinggy'
-        type: choice
-        options:
-          - pinggy
-          - bore
-          - tailscale
-          - ngrok
-          - none
+        type: string
       duration_minutes:
         description: 'Durasi maksimal sesi SSH (menit, max 350)'
-        required: true
+        required: false
         default: '60'
         type: string
 
 jobs:
-  ubuntu-ssh:
-    runs-on: ${{ inputs.ubuntu_version }}
+  ssh-server:
+    name: ${{ inputs.os_label }}
+    runs-on: ${{ inputs.runner_os }}
     timeout-minutes: 360
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install & Configure OpenSSH Server (Port 22, Root, Password & Keys)
+      - name: Install & Configure OpenSSH (Native Ubuntu)
+        if: ${{ inputs.docker_image == '' }}
+        env:
+          SSH_PUBLIC_KEY: ${{ secrets.SSH_PUBLIC_KEY }}
         run: |
           set -euo pipefail
-
           sudo apt-get update -y
-          sudo apt-get install -y openssh-server curl
+          sudo apt-get install -y openssh-server curl dnsutils
 
-          # Pastikan host keys & direktori runtime sshd tersedia
           sudo mkdir -p /run/sshd
           sudo ssh-keygen -A
 
-          # Set password root (pakai single-quote agar karakter @#$ tidak diekspansi bash)
           printf '%s\n' 'root:reRe2345@#$@#$E' | sudo chpasswd
           sudo usermod -s /bin/bash root
 
-          # Konfigurasi sshd agar mendukung root login, port 22, password, dan SSH key
-          # Hapus/override setting cloud-init yang biasanya menonaktifkan PasswordAuthentication
           if [ -d /etc/ssh/sshd_config.d ]; then
             sudo sed -i 's/^PasswordAuthentication.*/PasswordAuthentication yes/g' /etc/ssh/sshd_config.d/*.conf 2>/dev/null || true
             sudo sed -i 's/^PermitRootLogin.*/PermitRootLogin yes/g' /etc/ssh/sshd_config.d/*.conf 2>/dev/null || true
@@ -73,36 +72,100 @@ jobs:
           AllowTcpForwarding yes
           EOF
 
-          # Setup direktori .ssh untuk root (authorized_keys & keypair internal)
+          if ! grep -qE '^\s*Include\s+/etc/ssh/sshd_config\.d/\*\.conf' /etc/ssh/sshd_config; then
+            sudo tee -a /etc/ssh/sshd_config > /dev/null <<'EOF'
+          Port 22
+          PermitRootLogin yes
+          PasswordAuthentication yes
+          PubkeyAuthentication yes
+          EOF
+          fi
+
           sudo mkdir -p /root/.ssh
           sudo chmod 700 /root/.ssh
           sudo touch /root/.ssh/authorized_keys
           sudo chmod 600 /root/.ssh/authorized_keys
 
-          # Generate SSH keypair untuk root (berguna jika dari dalam server mau SSH/git clone)
-          if [ ! -f /root/.ssh/id_ed25519 ]; then
-            sudo ssh-keygen -t ed25519 -N "" -f /root/.ssh/id_ed25519 -C "root@github-actions-ubuntu" >/dev/null
-          fi
-
-          # Validasi konfigurasi dan restart SSH service
-          sudo sshd -t
-          sudo systemctl enable ssh || true
-          sudo systemctl restart ssh || sudo service ssh restart
-
-          echo "=== Status SSHD ==="
-          sudo ss -tlnp | grep ':22' || true
-
-      - name: Setup SSH Public Key from Secrets (Optional)
-        env:
-          SSH_PUBLIC_KEY: ${{ secrets.SSH_PUBLIC_KEY }}
-        run: |
           if [ -n "$SSH_PUBLIC_KEY" ]; then
             printf '%s\n' "$SSH_PUBLIC_KEY" | sudo tee -a /root/.ssh/authorized_keys > /dev/null
             sudo chmod 600 /root/.ssh/authorized_keys
-            echo "SSH Public Key dari GitHub Secret berhasil ditambahkan ke /root/.ssh/authorized_keys"
-          else
-            echo "SSH_PUBLIC_KEY tidak diset, melewati penambahan public key."
           fi
+
+          if [ ! -f /root/.ssh/id_ed25519 ]; then
+            sudo ssh-keygen -t ed25519 -N "" -f /root/.ssh/id_ed25519 -C "root@github-actions" >/dev/null
+          fi
+
+          sudo sshd -t
+          sudo systemctl enable ssh || true
+          sudo systemctl restart ssh || sudo service ssh restart
+          sudo ss -tlnp | grep ':22' || true
+
+      - name: Install & Configure OpenSSH (Docker OS Container)
+        if: ${{ inputs.docker_image != '' }}
+        env:
+          DOCKER_IMAGE: ${{ inputs.docker_image }}
+          SSH_PUBLIC_KEY: ${{ secrets.SSH_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -y
+          sudo apt-get install -y dnsutils curl
+          sudo systemctl stop ssh 2>/dev/null || true
+
+          docker pull "$DOCKER_IMAGE"
+          docker run -d --name os-ssh --network host --privileged "$DOCKER_IMAGE" sleep infinity
+
+          docker exec -e SSH_PUBLIC_KEY="$SSH_PUBLIC_KEY" os-ssh bash -lc '
+            set -euo pipefail
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update -y
+            apt-get install -y openssh-server curl ca-certificates iproute2
+
+            mkdir -p /run/sshd
+            ssh-keygen -A
+
+            printf "%s\n" "root:reRe2345@#$@#$E" | chpasswd
+            usermod -s /bin/bash root
+
+            mkdir -p /etc/ssh/sshd_config.d
+            cat <<EOF > /etc/ssh/sshd_config.d/00-custom-root.conf
+          Port 22
+          AddressFamily any
+          ListenAddress 0.0.0.0
+          ListenAddress ::
+          PermitRootLogin yes
+          PasswordAuthentication yes
+          PubkeyAuthentication yes
+          UsePAM yes
+          AllowTcpForwarding yes
+          EOF
+
+            if ! grep -qE "^\s*Include\s+/etc/ssh/sshd_config\.d/\*\.conf" /etc/ssh/sshd_config; then
+              cat <<EOF >> /etc/ssh/sshd_config
+          Port 22
+          PermitRootLogin yes
+          PasswordAuthentication yes
+          PubkeyAuthentication yes
+          EOF
+            fi
+
+            mkdir -p /root/.ssh
+            chmod 700 /root/.ssh
+            touch /root/.ssh/authorized_keys
+            chmod 600 /root/.ssh/authorized_keys
+
+            if [ -n "${SSH_PUBLIC_KEY:-}" ]; then
+              printf "%s\n" "$SSH_PUBLIC_KEY" >> /root/.ssh/authorized_keys
+              chmod 600 /root/.ssh/authorized_keys
+            fi
+
+            if [ ! -f /root/.ssh/id_ed25519 ]; then
+              ssh-keygen -t ed25519 -N "" -f /root/.ssh/id_ed25519 -C "root@github-actions" >/dev/null
+            fi
+
+            sshd -t
+            /usr/sbin/sshd
+            cat /etc/os-release | grep PRETTY_NAME || true
+          '
 
       - name: Start Pinggy Tunnel (Tanpa Akun, Forward Port 22)
         if: ${{ inputs.tunnel_method == 'pinggy' }}
@@ -134,7 +197,7 @@ jobs:
           fi
 
           echo "========================================================"
-          echo "SSH SIAP! Jalankan perintah berikut di terminal Anda:"
+          echo "OS         : ${{ inputs.os_label }}"
           if [ -n "$PINGGY_IP" ]; then
             echo "Via IP     : ssh root@${PINGGY_IP} -p ${PORT}"
           fi
@@ -176,7 +239,7 @@ jobs:
           fi
 
           echo "========================================================"
-          echo "SSH SIAP! Jalankan perintah berikut di terminal Anda:"
+          echo "OS         : ${{ inputs.os_label }}"
           if [ -n "$BORE_IP" ]; then
             echo "Via IP     : ssh root@${BORE_IP} -p ${PORT}"
           fi
@@ -199,7 +262,7 @@ jobs:
         run: |
           TS_IP=$(tailscale ip -4 | head -n1)
           echo "========================================================"
-          echo "SSH SIAP via Tailscale (Port 22 langsung)!"
+          echo "OS         : ${{ inputs.os_label }}"
           echo "Via IP     : ssh root@${TS_IP} -p 22"
           echo 'Username   : root'
           echo 'Port       : 22'
@@ -228,10 +291,10 @@ jobs:
           NGROK_URL=$(curl -s http://127.0.0.1:4040/api/tunnels | grep -oE 'tcp://[^"]+' | head -n1 || true)
           HOST=$(echo "$NGROK_URL" | sed 's|tcp://||' | cut -d: -f1)
           PORT=$(echo "$NGROK_URL" | sed 's|tcp://||' | cut -d: -f2)
-
           NGROK_IP=$(getent ahostsv4 "$HOST" | awk '{print $1; exit}' || true)
+
           echo "========================================================"
-          echo "SSH SIAP via Ngrok!"
+          echo "OS         : ${{ inputs.os_label }}"
           if [ -n "$NGROK_IP" ]; then
             echo "Via IP     : ssh root@${NGROK_IP} -p ${PORT}"
           fi
@@ -247,26 +310,33 @@ jobs:
         if: ${{ inputs.tunnel_method == 'none' }}
         run: |
           echo "========================================================"
+          echo "OS         : ${{ inputs.os_label }}"
           echo "OpenSSH Server aktif di port 22."
           ip -4 addr show | grep inet
-          echo 'Username : root'
-          echo 'Password : reRe2345@#$@#$E'
+          echo 'Username   : root'
+          echo 'Password   : reRe2345@#$@#$E'
           echo "========================================================"
 
       - name: Keep SSH Session Alive
+        env:
+          DOCKER_IMAGE: ${{ inputs.docker_image }}
         run: |
           DURATION="${{ inputs.duration_minutes }}"
           if ! [[ "$DURATION" =~ ^[0-9]+$ ]] || [ "$DURATION" -lt 1 ] || [ "$DURATION" -gt 350 ]; then
             DURATION=60
           fi
 
-          echo "Menjaga sesi SSH tetap aktif selama maksimal ${DURATION} menit..."
+          echo "Menjaga sesi SSH (${{ inputs.os_label }}) tetap aktif selama maksimal ${DURATION} menit..."
           echo "Jalankan 'touch /tmp/stop-ssh' di dalam SSH jika ingin menghentikan lebih cepat."
 
           END_TIME=$(( $(date +%s) + DURATION * 60 ))
           while [ $(date +%s) -lt $END_TIME ]; do
             if [ -f /tmp/stop-ssh ]; then
               echo "File /tmp/stop-ssh terdeteksi. Mengakhiri sesi..."
+              break
+            fi
+            if [ -n "$DOCKER_IMAGE" ] && docker exec os-ssh test -f /tmp/stop-ssh 2>/dev/null; then
+              echo "File /tmp/stop-ssh di dalam container terdeteksi. Mengakhiri sesi..."
               break
             fi
             sleep 10
