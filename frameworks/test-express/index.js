@@ -1,0 +1,1 @@
+const express=require("express");const app=express();app.get("/",(req,res)=>res.json({status:"ok",framework:"express"}));app.listen(process.env.PORT||3000,"0.0.0.0",()=>console.log("Express running"));
