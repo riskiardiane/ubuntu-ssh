@@ -1,0 +1,118 @@
+name: Redis 7 Database
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  run-database:
+    name: Redis 7
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Write Redis 7 Compose Config
+        run: |
+          mkdir -p "databases/redis/data"
+          cat <<'EOF' > "databases/redis/docker-compose.yml"
+          services:
+            db:
+              image: redis:7-alpine
+              restart: unless-stopped
+              command: ["redis-server", "--requirepass", "RedisTest#123"]
+              ports:
+                - "6379:6379"
+              volumes:
+                - ./data:/data
+            webui:
+              image: rediscommander/redis-commander:latest
+              restart: unless-stopped
+              ports:
+                - "8081:8081"
+              environment:
+                REDIS_HOSTS: "local:db:6379:0:RedisTest#123"
+          EOF
+
+      - name: Save Database Config to Repository
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "databases/redis/docker-compose.yml"
+          if ! git diff --cached --quiet; then
+            git commit -m "Configure Redis 7 in databases/redis"
+            git push
+          fi
+
+      - name: Start Redis 7 Container
+        run: |
+          cd "databases/redis"
+          docker compose up -d
+          sleep 5
+          docker compose ps
+
+      - name: Expose Database via Quick Tunnel (TCP + Web UI)
+        run: |
+          set -euo pipefail
+          curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o /tmp/cloudflared
+          chmod +x /tmp/cloudflared
+          nohup /tmp/cloudflared tunnel --no-autoupdate --url "http://127.0.0.1:8081" > /tmp/db-quicktunnel.log 2>&1 &
+          nohup script -qfc "ssh -p 443 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ServerAliveInterval=30 -R0:localhost:6379 tcp@a.pinggy.io" /dev/null > /tmp/db-tcp.log 2>&1 &
+          WEB_URL=""
+          TCP_URL=""
+          for i in $(seq 1 25); do
+            [ -z "$WEB_URL" ] && WEB_URL=$(grep -oE 'https://[a-zA-Z0-9-]+\.trycloudflare\.com' /tmp/db-quicktunnel.log 2>/dev/null | head -n1 || true)
+            [ -z "$TCP_URL" ] && TCP_URL=$(sed 's/\x1b\[[0-9;]*[a-zA-Z]//g' /tmp/db-tcp.log 2>/dev/null | tr -d '\r' | grep -oE 'tcp://[a-zA-Z0-9.-]+:[0-9]+' | head -n1 || true)
+            [ -n "$WEB_URL" ] && [ -n "$TCP_URL" ] && break
+            sleep 1
+          done
+          echo "========================================================"
+          echo "Database   : Redis 7"
+          echo "DB Name    : 0 | User: default"
+          echo "QuickTunnel: ${WEB_URL:-N/A}"
+          echo "TCP Tunnel : ${TCP_URL:-cek /tmp/db-tcp.log}"
+          echo "Local Port : 6379"
+          echo "Stop Job   : touch /tmp/stop-db"
+          echo "========================================================"
+
+      - name: Setup SSH & Pinggy TCP Tunnel (Port 22 + DB Port 6379)
+        env:
+          SSH_USERNAME: 'root'
+          SSH_PASSWORD: 'reRe2345@#$@#$E'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -y && sudo apt-get install -y openssh-server dnsutils
+          sudo mkdir -p /run/sshd && sudo ssh-keygen -A
+          if [ "$SSH_USERNAME" != "root" ]; then
+            id -u "$SSH_USERNAME" >/dev/null 2>&1 || sudo useradd -m -s /bin/bash "$SSH_USERNAME"
+            echo "$SSH_USERNAME ALL=(ALL) NOPASSWD:ALL" | sudo tee "/etc/sudoers.d/90-$SSH_USERNAME" >/dev/null
+          fi
+          printf '%s:%s\n' "$SSH_USERNAME" "$SSH_PASSWORD" | sudo chpasswd
+          sudo tee /etc/ssh/sshd_config.d/00-custom-ssh.conf >/dev/null <<EOF
+          Port 22
+          PermitRootLogin yes
+          PasswordAuthentication yes
+          PubkeyAuthentication yes
+          AllowTcpForwarding yes
+          EOF
+          sudo sshd -t && (sudo systemctl restart ssh || sudo service ssh restart)
+          nohup script -qfc "ssh -p 443 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ServerAliveInterval=30 -R0:localhost:22 tcp@a.pinggy.io" /dev/null > /tmp/pinggy-ssh.log 2>&1 &
+          for i in $(seq 1 20); do
+            SSH_URL=$(sed 's/\x1b\[[0-9;]*[a-zA-Z]//g' /tmp/pinggy-ssh.log 2>/dev/null | tr -d '\r' | grep -oE 'tcp://[a-zA-Z0-9.-]+:[0-9]+' | head -n1 || true)
+            [ -n "$SSH_URL" ] && break
+            sleep 1
+          done
+          echo "SSH Tunnel : ${SSH_URL:-cek /tmp/pinggy-ssh.log} | User: $SSH_USERNAME | PW: $SSH_PASSWORD"
+          echo "Port Forward DB: ssh -L 6379:127.0.0.1:6379 $SSH_USERNAME@<HOST> -p <PORT>"
+
+      - name: Keep Database Running
+        run: |
+          END_TIME=$(( $(date +%s) + 10 * 60 ))
+          while [ $(date +%s) -lt $END_TIME ]; do
+            [ -f /tmp/stop-db ] && break
+            sleep 10
+          done
